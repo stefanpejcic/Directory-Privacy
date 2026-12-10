@@ -2,6 +2,8 @@
 
 OpenPanel plugin that password protects folders of a website, or the whole website, with HTTP basic authentication.
 
+![Directory Privacy in OpenPanel](screenshot.png)
+
 - **Apache / LiteSpeed:** adds a marked block at the top of the folder's `.htaccess`.
 - **Nginx / OpenResty:** adds tagged lines after each `server_name` of the domain's virtual host file, runs `nginx -t` and reloads. If the test fails the lines are taken out again.
 - **OpenLiteSpeed:** not supported, it doesn't read auth rules from `.htaccess`.
