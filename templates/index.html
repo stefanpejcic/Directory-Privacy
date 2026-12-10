@@ -1,0 +1,151 @@
+{{define "content"}}
+<link rel="stylesheet" href="{{.Plugin.Static "style.css"}}">
+<section x-data="dirPrivacy('{{.Plugin.ActionURL ""}}')" x-init="init()">
+  <div class="flex flex-col gap-4 px-4 pt-6 pb-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8 border-b border-gray-200 mb-6 dark:border-gray-800">
+    <div>
+      <h1 class="text-lg font-semibold text-gray-900 dark:text-gray-50">{{.T.Get "Directory Privacy"}}</h1>
+      <p class="mt-1 text-sm text-gray-500 max-w-3xl">{{.T.Get "Ask for a username and password before anyone can open a folder of your website, or the whole website."}}</p>
+    </div>
+    <p class="text-xs text-gray-500" x-show="serverLabel" x-cloak>{{.T.Get "Web server"}}: <span class="font-medium text-gray-900 dark:text-gray-50" x-text="serverLabel"></span></p>
+  </div>
+
+  <div class="px-4 pb-8 sm:px-6 lg:px-8">
+    <div class="max-w-5xl">
+      <p x-show="loading" class="text-sm text-gray-500">{{.T.Get "Loading..."}}</p>
+
+      <div x-show="error" x-cloak role="alert" class="dp-alert dp-alert-error mb-4 whitespace-pre-wrap text-sm" x-text="error"></div>
+      <div x-show="message" x-cloak role="status" class="dp-alert dp-alert-ok mb-4 text-sm" x-text="message"></div>
+      <div x-show="server === 'ols'" x-cloak class="dp-alert dp-alert-warn mb-4 text-sm">{{.T.Get "OpenLiteSpeed only reads rewrite rules from .htaccess files, so folders can't be password protected on this account. Switch the web server to Apache, LiteSpeed, Nginx or OpenResty to use this feature."}}</div>
+
+      <div x-show="!loading && server && server !== 'ols'" x-cloak class="divide-y divide-gray-200 dark:divide-gray-800">
+
+        <!-- protect a folder -->
+        <form class="grid pb-10 grid-cols-1 gap-x-8 gap-y-6 md:grid-cols-3" @submit.prevent="protect()">
+          <div>
+            <h2 class="font-semibold text-gray-900 dark:text-gray-50">{{.T.Get "Protect a folder"}}</h2>
+            <p class="mt-1 text-sm/6 text-gray-500">{{.T.Get "Pick a domain and open the folder to protect. Visitors will have to log in with this username and password."}}</p>
+            <p class="mt-2 text-sm/6 text-gray-500" x-show="server === 'nginx'">{{.T.Get "The protection is added to the domain's virtual host file and Nginx is reloaded."}}</p>
+            <p class="mt-2 text-sm/6 text-gray-500" x-show="server === 'htaccess'">{{.T.Get "The protection is added at the top of the folder's .htaccess file."}}</p>
+          </div>
+          <div class="md:col-span-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div class="sm:col-span-2">
+              <label for="dp-domain" class="block text-sm font-medium text-gray-900 dark:text-gray-50">{{.T.Get "Domain"}}</label>
+              <select id="dp-domain" x-model="form.domain" class="dp-input mt-2">
+                <template x-for="d in domains" :key="d"><option :value="d" x-text="d"></option></template>
+              </select>
+              <p x-show="!domains.length" class="mt-2 text-xs text-gray-500">{{.T.Get "No domains found."}}</p>
+            </div>
+            <div class="sm:col-span-2">
+              <span class="block text-sm font-medium text-gray-900 dark:text-gray-50">{{.T.Get "Folder"}}</span>
+              <div class="mt-2 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-gray-50 px-3 py-2 dark:bg-gray-900">
+                <span class="text-sm text-gray-500">{{.T.Get "Path"}}</span>
+                <b x-show="!picker.manual" class="min-w-0 truncate font-mono text-sm font-medium text-gray-900 dark:text-gray-50" x-text="form.domain + '/' + form.path"></b>
+                <div x-show="picker.manual" x-cloak class="dp-prefixed min-w-0 flex-1">
+                  <span class="dp-prefix font-mono" x-text="form.domain + '/'"></span>
+                  <input id="dp-path" x-model="form.path" placeholder="admin" autocomplete="off" spellcheck="false" class="dp-input font-mono" aria-label="{{.T.Get "Folder"}}">
+                </div>
+                <button type="button" class="dp-link ml-auto" x-show="picker.docroot" @click="toggleManual()" x-text="picker.manual ? '{{.T.Get "Browse folders"}}' : '{{.T.Get "Type a path"}}'"></button>
+              </div>
+
+              <div x-show="!picker.manual" class="mt-3 overflow-hidden rounded-md border border-gray-200 dark:border-gray-800">
+                <nav class="flex min-w-0 flex-wrap items-center gap-1 border-b border-gray-200 bg-gray-50 px-3 py-2 font-mono text-xs dark:border-gray-800 dark:bg-gray-900" aria-label="{{.T.Get "Breadcrumb"}}">
+                  <button type="button" class="dp-crumb" :class="form.path ? '' : 'dp-crumb-current'" @click="browse('')" x-text="form.domain"></button>
+                  <template x-for="(c, i) in crumbs()" :key="c.path">
+                    <span class="flex items-center gap-1">
+                      <span class="text-gray-400 dark:text-gray-600">/</span>
+                      <button type="button" class="dp-crumb truncate" :class="c.path === form.path ? 'dp-crumb-current' : ''" @click="browse(c.path)" x-text="c.name"></button>
+                    </span>
+                  </template>
+                </nav>
+                <ul class="dp-folders divide-y divide-gray-200 text-sm dark:divide-gray-800">
+                  <li x-show="form.path"><button type="button" class="dp-folder" @click="browse(up())"><i class="ri-arrow-up-line" aria-hidden="true"></i> ..</button></li>
+                  <template x-for="d in picker.dirs" :key="d.name">
+                    <li>
+                      <button type="button" class="dp-folder" @click="browse(child(d.name))">
+                        <i class="ri-folder-line text-orange-500" aria-hidden="true"></i>
+                        <span class="min-w-0 truncate" x-text="d.name"></span>
+                        <i x-show="isProtected(form.domain, child(d.name))" class="ri-lock-line text-gray-500" title="{{.T.Get "Already protected"}}"></i>
+                        <i x-show="d.has_sub" class="ri-arrow-right-s-line ml-auto text-gray-400" aria-hidden="true"></i>
+                      </button>
+                    </li>
+                  </template>
+                  <li x-show="picker.loading" class="px-3 py-2 text-gray-500">{{.T.Get "Loading..."}}</li>
+                  <li x-show="!picker.loading && !picker.error && !picker.dirs.length" class="px-3 py-2 text-gray-500">{{.T.Get "No subfolders"}}</li>
+                  <li x-show="picker.error" class="whitespace-pre-wrap px-3 py-2 text-red-600 dark:text-red-500" x-text="picker.error"></li>
+                </ul>
+              </div>
+              <p class="mt-2 text-xs text-gray-500">{{.T.Get "The folder you are in is the one that gets protected, with everything in it. At the top level the whole website is protected."}}</p>
+            </div>
+            <div>
+              <label for="dp-user" class="block text-sm font-medium text-gray-900 dark:text-gray-50">{{.T.Get "Username"}}</label>
+              <input id="dp-user" x-model="form.user" required autocomplete="off" class="dp-input mt-2">
+            </div>
+            <div>
+              <label for="dp-pass" class="block text-sm font-medium text-gray-900 dark:text-gray-50">{{.T.Get "Password"}}</label>
+              <div class="mt-2 flex gap-2">
+                <input id="dp-pass" :type="form.show ? 'text' : 'password'" x-model="form.password" required minlength="8" maxlength="128" autocomplete="new-password" class="dp-input">
+                <button type="button" class="dp-btn" @click="generate(form)">{{.T.Get "Generate"}}</button>
+              </div>
+            </div>
+            <div class="sm:col-span-2 flex justify-end">
+              <button type="submit" class="dp-btn dp-btn-primary" :disabled="busy || !domains.length">
+                <span x-show="!busy">{{.T.Get "Protect folder"}}</span><span x-show="busy" x-cloak>{{.T.Get "Working..."}}</span>
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- protected folders -->
+        <div class="py-8">
+          <h2 class="font-semibold text-gray-900 dark:text-gray-50">{{.T.Get "Protected folders"}}</h2>
+          <p x-show="!dirs.length" class="mt-2 text-sm text-gray-500">{{.T.Get "No folders are protected yet."}}</p>
+
+          <ul class="mt-4 space-y-4" x-show="dirs.length">
+            <template x-for="dir in dirs" :key="dir.domain + dir.id">
+              <li class="rounded-md border border-gray-200 p-4 dark:border-gray-800">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p class="font-mono text-sm text-gray-900 dark:text-gray-50">
+                      <a :href="'https://' + dir.domain + '/' + dir.path + (dir.path ? '/' : '')" target="_blank" rel="noopener" class="hover:underline" x-text="dir.domain + '/' + dir.path"></a>
+                      <span x-show="!dir.path" class="ml-1 font-sans text-xs text-gray-500">({{.T.Get "whole website"}})</span>
+                    </p>
+                    <p class="mt-1 text-xs text-gray-500">{{.T.Get "Protected since"}} <span x-text="dir.created"></span> UTC</p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button type="button" class="dp-btn" @click="openEdit(dir, '')" :disabled="busy">{{.T.Get "Add user"}}</button>
+                    <button type="button" class="dp-btn dp-btn-danger" @click="unprotect(dir)" :disabled="busy">{{.T.Get "Remove protection"}}</button>
+                  </div>
+                </div>
+
+                <div x-show="problem(dir)" class="dp-alert dp-alert-warn mt-3 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                  <span x-text="problem(dir)"></span>
+                  <button type="button" class="dp-btn" @click="reapply(dir)" :disabled="busy">{{.T.Get "Apply again"}}</button>
+                </div>
+
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <template x-for="u in dir.users" :key="u">
+                    <span class="dp-chip">
+                      <span class="font-mono" x-text="u"></span>
+                      <button type="button" class="dp-chip-btn" @click="openEdit(dir, u)" :disabled="busy" title="{{.T.Get "Change password"}}">{{.T.Get "password"}}</button>
+                      <button type="button" class="dp-chip-btn" x-show="dir.users.length > 1" @click="deleteUser(dir, u)" :disabled="busy" title="{{.T.Get "Remove user"}}">&times;</button>
+                    </span>
+                  </template>
+                </div>
+
+                <form x-show="edit.id === dir.id" x-cloak class="mt-3 flex flex-col gap-2 sm:flex-row" @submit.prevent="saveUser(dir)">
+                  <input x-model="edit.user" :readonly="edit.fixed" placeholder="{{.T.Get "Username"}}" autocomplete="off" class="dp-input sm:w-48">
+                  <input :type="edit.show ? 'text' : 'password'" x-model="edit.password" placeholder="{{.T.Get "New password"}}" autocomplete="new-password" class="dp-input sm:w-64">
+                  <button type="button" class="dp-btn" @click="generate(edit)">{{.T.Get "Generate"}}</button>
+                  <button type="submit" class="dp-btn dp-btn-primary" :disabled="busy" x-text="edit.fixed ? '{{.T.Get "Change password"}}' : '{{.T.Get "Add user"}}'"></button>
+                  <button type="button" class="dp-btn" @click="edit = {id: ''}">{{.T.Get "Cancel"}}</button>
+                </form>
+              </li>
+            </template>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="{{.Plugin.Static "app.js"}}"></script>
+{{end}}
